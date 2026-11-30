@@ -75,7 +75,10 @@ class IntegrityCheck extends IPSModule
         parent::MessageSink($tstamp, $senderID, $message, $data);
 
         if ($message == IPS_KERNELMESSAGE && $data[0] == KR_READY) {
-            $this->SetUpdateInterval();
+            // ApplyChanges() lief bereits beim Start; Timer nur bei gültiger, aktiver Instanz
+            if ($this->GetStatus() == IS_ACTIVE) {
+                $this->SetUpdateInterval();
+            }
         }
     }
 
@@ -133,7 +136,10 @@ class IntegrityCheck extends IPSModule
         if ($this->version2num($oldInfo) < $this->version2num('1.16')) {
             $ignore_category = $this->ReadPropertyInteger('ignore_category');
             if ($ignore_category > 1) {
-                $ignore_objects = json_decode($this->ReadPropertyString('ignore_objects'), true);
+                $ignore_objects = @json_decode($this->ReadPropertyString('ignore_objects'), true);
+                if (is_array($ignore_objects) == false) {
+                    $ignore_objects = [];
+                }
                 $o = [
                     'ObjectID'    => $ignore_category,
                     'with_childs' => true,
@@ -156,7 +162,7 @@ class IntegrityCheck extends IPSModule
 
         $ignore_objects = $this->ReadPropertyString('ignore_objects');
         $objectList = json_decode($ignore_objects, true);
-        if ($ignore_objects != false) {
+        if (is_array($objectList)) {
             foreach ($objectList as $obj) {
                 $oid = $obj['ObjectID'];
                 if ($this->IsValidID($oid)) {
@@ -167,7 +173,7 @@ class IntegrityCheck extends IPSModule
 
         $ignore_scripts = $this->ReadPropertyString('thread_ignore_scripts');
         $scriptList = json_decode($ignore_scripts, true);
-        if ($ignore_scripts != false) {
+        if (is_array($scriptList)) {
             foreach ($scriptList as $scr) {
                 $sid = $scr['ScriptID'];
                 if ($this->IsValidID($sid)) {
@@ -1389,7 +1395,7 @@ class IntegrityCheck extends IPSModule
         $ignoreScripts = [];
         $ignore_scripts = $this->ReadPropertyString('thread_ignore_scripts');
         $scriptList = json_decode($ignore_scripts, true);
-        if ($ignore_scripts != false) {
+        if (is_array($scriptList)) {
             foreach ($scriptList as $scr) {
                 $sid = $scr['ScriptID'];
                 if (IPS_ScriptExists($sid)) {
@@ -1439,7 +1445,7 @@ class IntegrityCheck extends IPSModule
                 if (in_array($scriptID, $ignoreScripts)) {
                     continue;
                 }
-                $ident = IPS_GetName($scriptID) . '(' . $scriptID . ')';
+                $ident = $this->ObjectName4Thread($scriptID);
                 $s = $this->TranslateFormat('script "{$ident}" is running since {$duration}', ['{$ident}' => $ident, '{$duration}' => $duration]);
             } else {
                 $ident = $thread['FilePath'];
@@ -1449,7 +1455,7 @@ class IntegrityCheck extends IPSModule
             if (isset($thread['SenderID'])) {
                 $senderID = $thread['SenderID'];
                 if ($this->IsValidID($senderID) && $senderID != $scriptID) {
-                    $sender = IPS_GetName($senderID) . '(' . $senderID . ')';
+                    $sender = $this->ObjectName4Thread($senderID);
                     $s .= ' ' . $this->TranslateFormat('called by "{$sender}"', ['{$sender}' => $sender]);
                 }
             }
@@ -1692,6 +1698,16 @@ class IntegrityCheck extends IPSModule
         }
     }
 
+    // Name(ID) eines Objekts; ein (inzwischen) gelöschtes Objekt nur mit ID, statt eines Fehlers von IPS_GetName()
+    private function ObjectName4Thread($objID)
+    {
+        $objID = (int) $objID;
+        if (IPS_ObjectExists($objID)) {
+            return IPS_GetName($objID) . '(' . $objID . ')';
+        }
+        return '(' . $objID . ')';
+    }
+
     public function MonitorThreads()
     {
         $thread_limit_info = $this->ReadPropertyInteger('thread_limit_info');
@@ -1704,7 +1720,7 @@ class IntegrityCheck extends IPSModule
         $ignoreScripts = [];
         $ignore_scripts = $this->ReadPropertyString('thread_ignore_scripts');
         $scriptList = json_decode($ignore_scripts, true);
-        if ($ignore_scripts != false) {
+        if (is_array($scriptList)) {
             foreach ($scriptList as $scr) {
                 $sid = $scr['ScriptID'];
                 if (IPS_ScriptExists($sid)) {
@@ -1782,30 +1798,35 @@ class IntegrityCheck extends IPSModule
 
             $threadId = $thread['ThreadID'];
             $scriptID = $thread['ScriptID'];
-            $sender = $thread['Sender'];
+            $sender = (string) $thread['Sender'];
+            if (is_numeric($sender) && $this->IsValidID((int) $sender)) {
+                $senderS = $this->ObjectName4Thread((int) $sender);
+            } else {
+                $senderS = $sender;
+            }
             if (isset($thread['SenderID'])) {
                 $senderID = $thread['SenderID'];
                 if ($this->IsValidID($senderID) && $senderID != $scriptID) {
-                    $sender .= ', senderID=' . $senderID;
+                    $senderS .= ', senderID=' . $this->ObjectName4Thread($senderID);
                 }
             }
             if ($this->IsValidID($scriptID)) {
                 if (in_array($scriptID, $ignoreScripts)) {
                     continue;
                 }
-                $ident = IPS_GetName($scriptID) . '(' . $scriptID . ')';
+                $ident = $this->ObjectName4Thread($scriptID);
                 $s = $this->TranslateFormat('script "{$ident}" is running since {$duration}', ['{$ident}' => $ident, '{$duration}' => $duration]);
-                $m = 'thread=' . $threadId . ', script=' . $ident . ', sender=' . $sender . ', duration=' . $duration;
+                $m = 'thread=' . $threadId . ', script=' . $ident . ', sender=' . $senderS . ', duration=' . $duration;
             } else {
                 $ident = $thread['FilePath'];
                 $s = $this->TranslateFormat('function "{$ident}" is running since {$duration}', ['{$ident}' => $ident, '{$duration}' => $duration]);
-                $m = 'thread=' . $threadId . ', function=' . $ident . ', sender=' . $sender . ', duration=' . $duration;
+                $m = 'thread=' . $threadId . ', function=' . $ident . ', sender=' . $senderS . ', duration=' . $duration;
             }
 
             if (isset($thread['SenderID'])) {
                 $senderID = $thread['SenderID'];
                 if ($this->IsValidID($senderID) && $senderID != $scriptID) {
-                    $sender = IPS_GetName($senderID) . '(' . $senderID . ')';
+                    $sender = $this->ObjectName4Thread($senderID);
                     $s .= ' ' . $this->TranslateFormat('called by "{$sender}"', ['{$sender}' => $sender]);
                 }
             }
