@@ -7,8 +7,10 @@
   - Fix: Absicherung gegen ungültige Einstellungen bei den zu ignorierenden Objekten/Scripten
   - Änderung: Versions-Historie aus README.md nach CHANGELOG.md verschoben
   - interne Änderungen
+    - GitHub-Action (Style-Check) entfernt
   - update submodule CommonStubs
     - GetArrayElem() korrigiert
+    - GitHub-Action und Submodul .style entfernt
 
 - 1.27 @ 24.09.2026 16:40
   - Fix: IPS 9 - Ereignis-Aktionen können nun auch den Verweis von eine Script-ID enthalten anstelle des Scriptes selber
